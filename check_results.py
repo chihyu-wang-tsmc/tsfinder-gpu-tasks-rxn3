@@ -23,7 +23,7 @@ ITEMS = ("s0", "s4", "reactant")
 LEVEL = dict(functional="wb97x", basis="6-311+g(d,p)", disp="d3bj", df=True)
 PACKAGES = {"pyscf": "2.13.1", "gpu4pyscf-cuda12x": "1.7.4", "cupy-cuda12x": "14.1.1"}     # uv.lock of tsfinder
 E_PROJECT = -4233.377576046228                  # Ha, the project's reactant complex (tsfinder, data/endpoints)
-SAME_EV = 0.002                                 # further from our numbers for the old structures, something is different
+SAME_EV = 0.002                                 # further from our numbers for the old structures, something differs
 SETTLED, TO_GAIN, SOFT = 0.0005, 0.0005, 0.001  # Ha/A; eV that relaxing further could still gain; Ha/A^2
 APART = 0.3                                     # A; two structures closer than this may be the same transition state
 RADIUS = {"H": 0.31, "C": 0.76, "O": 0.66, "Si": 1.11, "Cl": 1.02}      # covalent, A
@@ -129,10 +129,14 @@ def row(*cells):
 
 
 def item(title, checked, good, bad="不符"):
-    """One line of the list. `checked` maps an item to True, False or None (nothing stored to compare with)."""
+    """One line of the list. `checked` maps an item to True, False or None (nothing stored to compare with).
+
+    `good` is what the line says if all agree; the names of those that do not are put in front of a `good` that ends
+    in a bracket, because that one holds the numbers."""
     wrong = [n for n, ok in checked.items() if ok is False]
     lost = [n for n, ok in checked.items() if ok is None]
-    word, text = (bad, "、".join(wrong)) if wrong else ("相符", good)
+    named = "、".join(wrong[:6]) + (f" 等 {len(wrong)} 個" if len(wrong) > 6 else "")
+    word, text = (bad, f"{named}：{good}" if good.endswith("）") else named) if wrong else ("相符", good)
     if len(lost) == len(checked):
         word, text = "還不能查", "找不到存檔（out/<項目>/store）" if checked else "要查的還沒算完"
     elif lost:
@@ -156,7 +160,7 @@ def checks(done, r):
         item("起點結構", begun, "都從任務包附的結構開始算"),
         item("舊的結構", {name: abs(eV) <= SAME_EV for name, eV in off.items()},
              "和我們算的只差 " + "、".join(f"{eV:+.5f}" for eV in off.values()) + " eV"),
-        item("能量和受力", each(lambda c, a: abs(a["E"] - c.ts["E_Ha"]) < 1e-7 and abs(a["fmax"] - c.ts["fmax"]) < 1e-7, done),
+        item("能量和受力", each(lambda c, a: max(abs(a["E"] - c.ts["E_Ha"]), abs(a["fmax"] - c.ts["fmax"])) < 1e-7, done),
              "用存檔重算，和紀錄一樣"),
         item("虛頻個數", each(lambda c, a: a["n"] == c.ts["n_negative"]
                           and np.abs(a["cm"][:6] - c.ts["lowest_cm"][:6]).max() < 0.5, done),
@@ -235,7 +239,8 @@ def remarks(some, done, r):
         gap = (top["s4"] - top["s0"]) * EV
         print(f"{'s0' if gap > 0 else 's4'} 比較低，低 {abs(gap):.3f} eV")
     costs = [c.result.get("cost_this_start", {}) for c in some]
-    n, s, m, t = (sum(cost.get(what, 0) for cost in costs) for what in ("gradients", "gradient_s", "hessians", "hessian_s"))
+    n, s, m, t = (sum(cost.get(what, 0) for cost in costs)
+                  for what in ("gradients", "gradient_s", "hessians", "hessian_s"))
     if n and m:
         print(f"平均一次受力 {s / n:.0f} 秒，一次曲率 {t / m:.0f} 秒，顯示卡記憶體最多用了 "
               f"{max(cost.get('hessian_GB', 0) for cost in costs):.0f} GB")
